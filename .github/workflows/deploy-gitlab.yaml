@@ -42,9 +42,10 @@ jobs:
           GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
           GIT_LFS_SKIP_SMUDGE: "1"
         run: |
-          git clone --depth=1 --branch master "https://oauth2:${GITLAB_TOKEN}@gitlab.com/doudoud82/doudou-aur.git" deploy
+          mkdir deploy
           cd deploy
 
+          git init --initial-branch=master
           git config user.name "doudou"
           git config user.email "31397487-doudoud82@users.noreply.gitlab.com"
 
@@ -57,11 +58,7 @@ jobs:
 
           git add -A
 
-          if git diff --cached --quiet; then
-            echo "No changes to deploy."
-            exit 0
-          fi
+          git commit -m "deploying doudou-aur ($(date -u '+%Y-%m-%d %H:%M UTC'))"
 
-          git commit -m "Deploy Arch repository"
-
-          git push origin master
+          git remote add origin "https://oauth2:${GITLAB_TOKEN}@gitlab.com/doudoud82/doudou-aur.git"
+          git push --force origin HEAD:master
