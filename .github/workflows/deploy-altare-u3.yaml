@@ -1,0 +1,115 @@
+
+name: Deploy Repository to Altare U3
+
+on:
+  workflow_dispatch:
+
+  workflow_run:
+    workflows: ["Build Packages"]
+    types: [completed]
+    branches: [master]
+
+  push:
+    branches: [master]
+    paths:
+      - "x86_64/**"
+      - "pkgbuilds/repo/doudou-aur-keyring/doudou-aur.gpg"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-altare-u3
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: master
+          fetch-depth: 1
+          lfs: true
+          persist-credentials: false
+
+      - name: Install AWS CLI
+        run: |
+          curl -fsSL \
+            "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" \
+            -o /tmp/awscliv2.zip
+
+          unzip -q /tmp/awscliv2.zip -d /tmp
+          sudo /tmp/aws/install --update
+
+          aws --version
+
+      - name: Configure U3
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.U3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.U3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.U3_REGION }}
+          U3_ENDPOINT: ${{ secrets.U3_ENDPOINT }}
+        run: |
+          aws configure set default.s3.addressing_style path
+
+          echo "U3 configuration ready."
+
+      - name: Deploy repository to Altare U3
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.U3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.U3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.U3_REGION }}
+          U3_ENDPOINT: ${{ secrets.U3_ENDPOINT }}
+          U3_BUCKET: ${{ secrets.U3_BUCKET }}
+        run: |
+          set -euo pipefail
+          
+          cd x86_64
+          latest=$(find . -maxdepth 1 -type f \
+            -name 'doudou-aur-keyring-*-any.pkg.tar.zst' \
+            -printf '%f\n' | sort -V | tail -n1)
+          test -n "$latest"
+          cp -f "$latest" ../doudou-aur-keyring.pkg.tar.zst
+          cp -f "${latest}.sig" ../doudou-aur-keyring.pkg.tar.zst.sig
+
+          latest=$(find . -maxdepth 1 -type f \
+            -name 'doudou-aur-mirrorlist-*-any.pkg.tar.zst' \
+            -printf '%f\n' | sort -V | tail -n1)
+          test -n "$latest"
+          cp -f "$latest" ../doudou-aur-mirrorlist.pkg.tar.zst
+          cp -f "${latest}.sig" ../doudou-aur-mirrorlist.pkg.tar.zst.sig
+          cd ..
+
+          # Upload repository packages and databases.
+          aws s3 sync ./x86_64/ "s3://${U3_BUCKET}/x86_64/" \
+            --endpoint-url "$U3_ENDPOINT" \
+            --region "$AWS_DEFAULT_REGION" \
+            --delete \
+            --no-progress \
+            --only-show-errors
+
+          # Upload the root-level keyring and stable aliases.
+          for file in \
+            doudou-aur.gpg \
+            doudou-aur-keyring.pkg.tar.zst \
+            doudou-aur-keyring.pkg.tar.zst.sig \
+            doudou-aur-mirrorlist.pkg.tar.zst \
+            doudou-aur-mirrorlist.pkg.tar.zst.sig
+          do
+            if [ "$file" = "doudou-aur.gpg" ]; then
+              source_file="pkgbuilds/repo/doudou-aur-keyring/doudou-aur.gpg"
+            else
+              source_file="$file"
+            fi
+
+            aws s3 cp "$source_file" "s3://${U3_BUCKET}/${file}" \
+              --endpoint-url "$U3_ENDPOINT" \
+              --region "$AWS_DEFAULT_REGION" \
+              --only-show-errors
+          done
+
+          echo "Successfully deployed doudou-aur to Altare U3."

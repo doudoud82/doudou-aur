@@ -1,3 +1,6 @@
+# altare
+Server = https://doudou-aur.go.altare.global/$arch
+
 # GitHub Pages
 # Doesn't currently work because of LFS files and github not accepting binary bulbs bigger than 100MB
 # Server = https://doudoud82.github.io/$repo/$arch
