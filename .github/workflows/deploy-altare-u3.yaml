@@ -1,14 +1,11 @@
-
 name: Deploy Repository to Altare U3
 
 on:
   workflow_dispatch:
-
   workflow_run:
     workflows: ["Build Packages"]
     types: [completed]
     branches: [master]
-
   push:
     branches: [master]
     paths:
@@ -36,38 +33,31 @@ jobs:
           lfs: true
           persist-credentials: false
 
-      - name: Install AWS CLI
-        run: |
-          curl -fsSL \
-            "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" \
-            -o /tmp/awscliv2.zip
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tools/u3-sync/target
+          key: u3-sync-${{ runner.os }}-${{ hashFiles('tools/u3-sync/Cargo.lock') }}
 
-          unzip -q /tmp/awscliv2.zip -d /tmp
-          sudo /tmp/aws/install --update
-
-          aws --version
-
-      - name: Configure U3
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.U3_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.U3_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: ${{ secrets.U3_REGION }}
-          U3_ENDPOINT: ${{ secrets.U3_ENDPOINT }}
-        run: |
-          aws configure set default.s3.addressing_style path
-
-          echo "U3 configuration ready."
+      - name: Build u3-sync
+        working-directory: tools/u3-sync
+        run: cargo build --release --locked
 
       - name: Deploy repository to Altare U3
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.U3_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.U3_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: ${{ secrets.U3_REGION }}
-          U3_ENDPOINT: ${{ secrets.U3_ENDPOINT }}
-          U3_BUCKET: ${{ secrets.U3_BUCKET }}
+          S3_ACCESS_KEY_ID: ${{ secrets.U3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.U3_SECRET_ACCESS_KEY }}
+          S3_REGION: ${{ secrets.U3_REGION }}
+          S3_ENDPOINT: ${{ secrets.U3_ENDPOINT }}
+          S3_BUCKET: ${{ secrets.U3_BUCKET }}
         run: |
           set -euo pipefail
-          
+
+          u3sync="$PWD/tools/u3-sync/target/release/u3-sync"
+
           cd x86_64
           latest=$(find . -maxdepth 1 -type f \
             -name 'doudou-aur-keyring-*-any.pkg.tar.zst' \
@@ -84,13 +74,8 @@ jobs:
           cp -f "${latest}.sig" ../doudou-aur-mirrorlist.pkg.tar.zst.sig
           cd ..
 
-          # Upload repository packages and databases.
-          aws s3 sync ./x86_64/ "s3://${U3_BUCKET}/x86_64/" \
-            --endpoint-url "$U3_ENDPOINT" \
-            --region "$AWS_DEFAULT_REGION" \
-            --delete \
-            --no-progress \
-            --only-show-errors
+          # Upload repository packages and databases (databases go last).
+          "$u3sync" sync ./x86_64 x86_64/ --delete
 
           # Upload the root-level keyring and stable aliases.
           for file in \
@@ -106,10 +91,7 @@ jobs:
               source_file="$file"
             fi
 
-            aws s3 cp "$source_file" "s3://${U3_BUCKET}/${file}" \
-              --endpoint-url "$U3_ENDPOINT" \
-              --region "$AWS_DEFAULT_REGION" \
-              --only-show-errors
+            "$u3sync" put "$source_file" "$file"
           done
 
           echo "Successfully deployed doudou-aur to Altare U3."
