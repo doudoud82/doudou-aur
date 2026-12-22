@@ -1,13 +1,13 @@
 # Maintainer: doudou <doudoud82@gmail.com>
 pkgname=doudou-aur-mirrorlist
-pkgver=2026.12.21
-pkgrel=2
+pkgver=2026.12.22
+pkgrel=1
 pkgdesc="Mirror list for personal repo doudou-aur"
 arch=('any')
 url="https://github.com/doudoud82/doudou-aur"
 license=('MIT')
 source=('doudou-aur-mirrorlist')
-sha256sums=('0cc91b43b0440cbc938548e3a62af01c38dc35b4c72a0c331f4b4d8736df6b4e')
+sha256sums=('0b7b156c59e11f79a051a86eaf39af6d325fa854be9d6e1fc3bc82d8b7cdf5be')
 
 package() {
     install -Dm644 "$srcdir/doudou-aur-mirrorlist" \
