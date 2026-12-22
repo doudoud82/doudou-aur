@@ -1,0 +1,25 @@
+# Edition
+edition = "2024"
+style_edition = "2024"
+unstable_features = true
+
+# import
+reorder_imports = true
+group_imports = "StdExternalCrate"
+imports_granularity = "Module"
+
+# General
+comment_width = 80
+max_width = 100
+chain_width = 60
+tab_spaces = 4
+fn_params_layout = "Tall"
+brace_style = "SameLineWhere"
+trailing_comma = "Vertical"
+force_multiline_blocks = true
+match_block_trailing_comma = true
+format_strings = true
+normalize_comments = true
+struct_lit_single_line = true
+reorder_impl_items = true
+use_field_init_shorthand = true

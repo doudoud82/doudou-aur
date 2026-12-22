@@ -8,11 +8,11 @@
 // S3_SECRET_ACCESS_KEY / S3_SECRET_KEY / AWS_SECRET_ACCESS_KEY,
 // optional S3_SESSION_TOKEN, S3_FORCE_PATH_STYLE (default true).
 use std::collections::{BTreeMap, BTreeSet};
-use std::env;
 use std::error::Error;
-use std::fs;
+use std::fmt::Write;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 use aws_config::{BehaviorVersion, Region};
 use aws_credential_types::Credentials;
@@ -52,13 +52,15 @@ async fn build_s3_client() -> Result<S3Client, BoxError> {
     let session_token = optional_env(&["S3_SESSION_TOKEN", "AWS_SESSION_TOKEN"]);
 
     let credentials = match (access_key, secret_key) {
-        (Some(access), Some(secret)) => Some(Credentials::new(
-            access,
-            secret,
-            session_token,
-            None,
-            "Altare U3 environment",
-        )),
+        (Some(access), Some(secret)) => {
+            Some(Credentials::new(
+                access,
+                secret,
+                session_token,
+                None,
+                "Altare U3 environment",
+            ))
+        },
         (None, None) => {
             warn!("No explicit S3 credentials found; using AWS default credential chain");
             None
@@ -160,12 +162,11 @@ fn md5_hex(path: &Path) -> Result<String, BoxError> {
 
         hasher.update(buffer.get(..read).ok_or("Read past buffer")?);
     }
-
-    Ok(hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    let mut hex = String::new();
+    for byte in &hasher.finalize() {
+        write!(hex, "{byte:02x}")?;
+    }
+    Ok(hex)
 }
 
 /// Returns key -> (size, etag without quotes) for everything under `prefix`.
@@ -202,12 +203,7 @@ async fn list_remote(
     Ok(remote)
 }
 
-async fn upload(
-    client: &S3Client,
-    bucket: &str,
-    key: &str,
-    path: &Path,
-) -> Result<(), BoxError> {
+async fn upload(client: &S3Client, bucket: &str, key: &str, path: &Path) -> Result<(), BoxError> {
     let body = ByteStream::from_path(path).await?;
 
     client
@@ -315,6 +311,11 @@ async fn main() -> Result<(), BoxError> {
             sync_dir(&client, &bucket, Path::new(dir), prefix, delete).await
         },
         ["put", file, key] => upload(&client, &bucket, key, Path::new(file)).await,
-        _ => Err("Usage: u3-sync sync <dir> <key_prefix> [--delete] | u3-sync put <file> <key>".into()),
+        _ => {
+            Err(
+                "Usage: u3-sync sync <dir> <key_prefix> [--delete] | u3-sync put <file> <key>"
+                    .into(),
+            )
+        },
     }
 }
